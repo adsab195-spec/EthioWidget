@@ -1,45 +1,72 @@
-name: Build EthioWidget
+name: Build EthioWidget Installer
+
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag, e.g. v1.0 (optional)"
+        description: "Release tag, e.g. v1.3 (optional - leave empty to only get a downloadable build)"
         required: false
         default: ""
   push:
     tags: ["v*"]
+
 permissions:
   contents: write
+
 env:
   RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
+
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-latest, name: Windows, ext: .exe }
-          - { os: macos-latest,   name: macOS,   ext: "" }
-          - { os: ubuntu-latest,  name: Linux,   ext: "" }
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Linux dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libfontconfig1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
-      - name: Build
-        run: cargo build --release
-      - name: Package
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Work out version
         shell: bash
         run: |
-          mkdir -p out
-          # copy every executable produced in target/release (top level only)
-          find target/release -maxdepth 1 -type f \( -name "*.exe" -o ! -name "*.*" \) -exec cp {} out/ \;
-          cd out && ls -l
-          7z a ../EthioWidget_${{ matrix.name }}.zip . >/dev/null 2>&1 || zip -r ../EthioWidget_${{ matrix.name }}.zip .
-      - name: Attach to release
+          if [ -n "$RELEASE_TAG" ]; then
+            VER="${RELEASE_TAG#v}"
+          else
+            VER=$(grep -oP '^APP_VERSION\s*=\s*"\K[^"]+' build.py)
+          fi
+          echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "Building version $VER"
+
+      - name: Build EthioWidget.exe (PyInstaller)
+        run: python build.py
+
+      - name: Install Inno Setup (if missing)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$env:APP_VERSION" setup.iss
+          if (-not (Test-Path dist\EthioWidget_Setup.exe)) { throw "Installer was not created" }
+          Get-ChildItem dist
+
+      - name: Upload build (installer + portable exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: EthioWidget-Windows
+          path: |
+            dist/EthioWidget_Setup.exe
+            dist/EthioWidget.exe
+          retention-days: 30
+
+      - name: Attach to GitHub Release
         if: env.RELEASE_TAG != ''
         shell: bash
         env:
@@ -47,11 +74,4 @@ jobs:
         run: |
           gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
             gh release create "$RELEASE_TAG" --repo "${{ github.repository }}" --title "EthioWidget $RELEASE_TAG" --generate-notes
-          gh release upload "$RELEASE_TAG" EthioWidget_${{ matrix.name }}.zip --clobber --repo "${{ github.repository }}"
-      - name: Upload artifact (no tag)
-        if: env.RELEASE_TAG == ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: EthioWidget-${{ matrix.name }}
-          path: EthioWidget_${{ matrix.name }}.zip
-          retention-days: 1
+          gh release upload "$RELEASE_TAG" dist/EthioWidget_Setup.exe dist/EthioWidget.exe --clobber --repo "${{ github.repository }}"
