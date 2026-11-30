@@ -162,10 +162,7 @@ fn make_tray(ws: slint::Weak<WidgetWindow>, ss: slint::Weak<SettingsWindow>) -> 
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    // Embedded fonts (Ge'ez coverage); system fonts remain as fallback.
-    let _ = slint::register_font_from_memory(include_bytes!("../Assets/Fonts/GeezFutura-Book.ttf"));
-    let _ = slint::register_font_from_memory(include_bytes!("../Assets/Fonts/NokiaPureHeadline.ttf"));
-    let _ = slint::register_font_from_memory(include_bytes!("../Assets/Fonts/Selam.otf"));
+    // Fonts are embedded via `import` lines at the top of ui/app.slint
 
     let st = Rc::new(RefCell::new(Settings::load()));
     let widget = WidgetWindow::new()?;
