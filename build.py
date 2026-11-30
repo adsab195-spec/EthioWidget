@@ -68,6 +68,7 @@ def build():
         "--add-data", f"{ASSETS_DIR / 'Images'}{sep}Assets/Images",
         "--add-data", f"{ICON_PATH}{sep}.",
         "--hidden-import", "pystray._win32",
+        "--collect-data", "tzdata",
     ]
     if UPX_DIR.exists():
         cmd += ["--upx-dir", str(UPX_DIR)]

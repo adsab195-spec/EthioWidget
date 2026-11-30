@@ -1,9 +1,16 @@
-import os, sys, json, winreg, threading
+import os, sys, json, math, winreg, threading, time
 import tkinter as tk
 from tkinter import colorchooser
 import tkinter.font as tkfont
 from datetime import datetime
 from PIL import Image, ImageTk, ImageDraw, ImageFont, ImageFilter, ImageGrab, ImageEnhance
+
+from datetime import timedelta, timezone
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
+import daynight as DN
 
 try:
     import pystray
@@ -102,6 +109,23 @@ class EthiopianDateEngine:
         if em_s>13: em_s=13; ed_s=doy_s-360+1
         return {(em_s,ed_s):"ስቅለት",tinsae_date:"ትንሳኤ"}
 
+# World clock dots shown on the day/night map: (name, lat, lon, tz, fallback UTC offset)
+MAP_CITIES = [
+    ("London",    51.51,   -0.13, "Europe/London",       0),
+    ("New York",  40.71,  -74.01, "America/New_York",   -5),
+    ("São Paulo", -23.55, -46.63, "America/Sao_Paulo",  -3),
+    ("Dubai",     25.20,   55.27, "Asia/Dubai",          4),
+    ("Tokyo",     35.68,  139.69, "Asia/Tokyo",          9),
+    ("Sydney",    -33.87, 151.21, "Australia/Sydney",   11),
+]
+def _city_now(tz, off):
+    try:
+        if ZoneInfo: return datetime.now(ZoneInfo(tz))
+    except Exception:
+        pass
+    return datetime.now(timezone(timedelta(hours=off)))
+def _fmt_t(dt): return dt.strftime("%I:%M %p").lstrip("0")
+
 # ═══════════════════════════════════════════════════════════════════════════
 # THEMES & LAYOUT
 # ═══════════════════════════════════════════════════════════════════════════
@@ -156,6 +180,9 @@ def _default_settings():
         "position_x":    1733,
         "position_y":    940,
         "locked":        True,
+        "home_name":     "Addis Ababa",
+        "home_lat":      9.03,
+        "home_lon":      38.74,
         "glass_enabled": True,
         "glass_blur":    2,
         "glass_opacity": 89,
@@ -682,7 +709,8 @@ class EyeDropper(tk.Toplevel):
 # CALENDAR POPUP
 # ═══════════════════════════════════════════════════════════════════════════
 class CalendarPopup(tk.Toplevel):
-    W, H   = 316, 412
+    W, H   = 316, 606
+    MAP_Y  = 450             # top of the day/night map
     PAD    = 18
     CW, CH = 40, 36          # day-cell size
     GY     = 108             # y of first grid row (top)
@@ -720,8 +748,11 @@ class CalendarPopup(tk.Toplevel):
         backdrop = None
         if settings.get("glass_enabled", False):
             backdrop = grab_backdrop(px, py, self.W, self.H, blur=16)
+        self._tick_job = None
         self._build(backdrop)
         self._render()
+        self._build_map()
+        self._tick()
 
         self.deiconify(); self.lift()
         try: self.focus_force()
@@ -774,6 +805,86 @@ class CalendarPopup(tk.Toplevel):
         self._i_hover = rr_img(d, d, fill=c["hover"])
         self._i_today = rr_img(d, d, fill=c["today"])
         self._i_ring  = rr_img(d, d, outline=_rgba(c["gold"], 150), ow=1)
+
+    # ── live day / night map ───────────────────────────────────────────────
+    def _build_map(self):
+        cv, c, W, P = self.cv, self.c, self.W, self.PAD
+        s = self.settings
+        self._home = (s.get("home_name", "Addis Ababa"), float(s.get("home_lat", 9.03)),
+                      float(s.get("home_lon", 38.74)))
+        mw = W - 2 * P
+        self._dn = DN.DayNightMap(mw, c["bg"], radius=10)
+        my = self.MAP_Y
+        cv.create_line(P, 424, W - P, 424, fill=c["line"])
+        cv.create_text(P, 440, text="DAY & NIGHT", anchor="w", font=_f(7, True), fill=c["dim"])
+        self._hdr = cv.create_text(W - P, 440, text="", anchor="e", font=_f(8, True), fill=c["fg"])
+        self._photo = ImageTk.PhotoImage(self._dn.render(time.time())[0])
+        cv.create_image(P, my, image=self._photo, anchor="nw")
+        # sun marker (glow + core)
+        self._sun_glow = cv.create_oval(0, 0, 0, 0, fill="#FFD66B", outline="", stipple="gray50")
+        self._sun_core = cv.create_oval(0, 0, 0, 0, fill="#FFE9A8", outline="#FFB300", width=1)
+        # city dots
+        self._dots = []   # (item, name, lat, lon, tz, off)
+        pts = [("home", *self._home[1:], None, 0)] + [(n, la, lo, tz, off) for n, la, lo, tz, off in MAP_CITIES]
+        for name, la, lo, tz, off in pts:
+            x, y = self._dn.xy(la, lo); x += P; y += my
+            r = 4.5 if name == "home" else 3
+            it = cv.create_oval(x - r, y - r, x + r, y + r, fill="#FF7A59", outline="#FFFFFF",
+                                width=2 if name == "home" else 1, tags="cityd")
+            self._dots.append((it, self._home[0] if name == "home" else name, la, lo, tz, off))
+            cv.tag_bind(it, "<Enter>", lambda e, nm=name, la=la, lo=lo, tz=tz, off=off: self._hover_city(nm, la, lo, tz, off))
+            cv.tag_bind(it, "<Leave>", lambda e: self._show_home())
+        # sunrise / sunset row
+        ry = my + self._dn.h + 20
+        self._sr = cv.create_text(P, ry, text="", anchor="w", font=_f(9), fill=c["fg"])
+        self._dl = cv.create_text(W / 2, ry, text="", font=_f(8), fill=c["dim"])
+        self._ss = cv.create_text(W - P, ry, text="", anchor="e", font=_f(9), fill=c["fg"])
+
+    def _hover_city(self, name, lat, lon, tz, off):
+        if tz is not None: tz_now = _city_now(tz, off)
+        else: tz_now = datetime.now().astimezone()
+        dec, sublon, _ = DN.sun_position(time.time())
+        ph = DN.phase(DN.altitude(lat, lon, dec, sublon))
+        label = self._home[0] if name == "home" else name
+        icon = {"Day": "☀", "Twilight": "◐", "Night": "☾"}[ph]
+        self.cv.itemconfigure(self._hdr, text=f"{icon} {label}  {_fmt_t(tz_now)} · {ph}")
+
+    def _show_home(self):
+        name, lat, lon = self._home
+        self._hover_city("home", lat, lon, None, 0)
+
+    def _tick(self):
+        """Refresh map + status (once a minute while the popup is open)."""
+        if not self.winfo_exists(): return
+        ts = time.time()
+        img, dec, sublon = self._dn.render(ts)
+        self._photo.paste(img)
+        P, my = self.PAD, self.MAP_Y
+        sx, sy = self._dn.xy(math.degrees(dec), sublon); sx += P; sy += my
+        self.cv.coords(self._sun_glow, sx - 8, sy - 8, sx + 8, sy + 8)
+        self.cv.coords(self._sun_core, sx - 4, sy - 4, sx + 4, sy + 4)
+        self.cv.tag_raise(self._sun_glow); self.cv.tag_raise(self._sun_core); self.cv.tag_raise("cityd")
+        for it, name, la, lo, tz, off in self._dots:
+            ph = DN.phase(DN.altitude(la, lo, dec, sublon))
+            self.cv.itemconfigure(it, fill={"Day": "#FF7A59", "Twilight": "#C77DFF", "Night": "#7C93FF"}[ph])
+        self._show_home()
+        name, lat, lon = self._home
+        rise, sset, st = DN.sun_times(lat, lon, ts)
+        if st:
+            self.cv.itemconfigure(self._sr, text="☀ Polar day" if st == "polar_day" else "☾ Polar night")
+            self.cv.itemconfigure(self._ss, text=""); self.cv.itemconfigure(self._dl, text="")
+        else:
+            mins = int((sset - rise).total_seconds() // 60)
+            self.cv.itemconfigure(self._sr, text=f"↑ {_fmt_t(rise)}")
+            self.cv.itemconfigure(self._ss, text=f"↓ {_fmt_t(sset)}")
+            self.cv.itemconfigure(self._dl, text=f"{mins // 60}h {mins % 60:02d}m of daylight")
+        self._tick_job = self.after(max(1000, int((60 - ts % 60) * 1000)), self._tick)
+
+    def destroy(self):
+        if getattr(self, "_tick_job", None):
+            try: self.after_cancel(self._tick_job)
+            except Exception: pass
+        super().destroy()
 
     # ── dragging ───────────────────────────────────────────────────────────
     def _on_press(self, e):
