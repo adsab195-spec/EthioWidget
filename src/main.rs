@@ -41,6 +41,7 @@ fn to_cfg(s: &Settings) -> Cfg {
 
 fn from_cfg(c: &Cfg, old: &Settings) -> Settings {
     Settings {
+        ver: old.ver,
         theme: c.theme, glass: c.glass, blur: c.blur, opacity: c.opacity, scale: c.scale,
         cl: c.cl, cr: c.cr, ct: c.ct, cb: c.cb, radius: c.radius,
         fs_num: c.fs_num, fs_name: c.fs_name, fs_month: c.fs_month, fs_year: c.fs_year,
