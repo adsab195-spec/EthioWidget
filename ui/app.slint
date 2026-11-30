@@ -1,0 +1,233 @@
+import { Slider, CheckBox, Button, LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct Cfg {
+    theme: int, glass: bool, blur: float, opacity: float, scale: float,
+    cl: float, cr: float, ct: float, cb: float, radius: float,
+    fs_num: float, fs_name: float, fs_month: float, fs_year: float,
+    c_num: string, c_name: string, c_month: string, c_year: string,
+    lock: bool, startup: bool,
+}
+
+export struct CalCell { text: string, today: bool, holiday: bool, empty: bool }
+
+// ---------------------------------------------------------------- Widget
+export component WidgetWindow inherits Window {
+    in property <Cfg> cfg;
+    in property <color> c_num: #fff;
+    in property <color> c_name: #8fb8ff;
+    in property <color> c_month: #fff;
+    in property <color> c_year: #9aa5b1;
+    in property <string> day_num;
+    in property <string> day_name;
+    in property <string> month;
+    in property <string> year;
+    callback toggle-calendar();
+    callback open-settings();
+    callback drag-move(float, float);
+    callback drag-end();
+
+    no-frame: true;
+    background: transparent;
+    title: "EthioWidget";
+    default-font-family: "Geez Futura";
+    width: (250 - cfg.cl - cfg.cr) * cfg.scale * 1px;
+    height: (100 - cfg.ct - cfg.cb) * cfg.scale * 1px;
+    property <float> s: cfg.scale;
+
+    Rectangle {
+        border-radius: cfg.radius * s * 1px;
+        clip: true;
+        Image {
+            x: -cfg.cl * s * 1px;
+            y: -cfg.ct * s * 1px;
+            width: 250 * s * 1px;
+            height: 100 * s * 1px;
+            opacity: cfg.opacity;
+            source: cfg.theme == 0 ? @image-url("../Assets/Images/Dark blue - design.png")
+                  : cfg.theme == 1 ? @image-url("../Assets/Images/Black - design.png")
+                  : @image-url("../Assets/Images/light color - design.png");
+        }
+    }
+
+    // Day number inside the circle
+    Text {
+        x: (12.5 - cfg.cl) * s * 1px;
+        y: (15 - cfg.ct) * s * 1px;
+        width: 68 * s * 1px;
+        height: 68 * s * 1px;
+        text: root.day_num;
+        color: root.c_num;
+        font-size: cfg.fs_num * s * 1.3333px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    VerticalLayout {
+        x: (98 - cfg.cl) * s * 1px;
+        y: (0 - cfg.ct) * s * 1px;
+        width: 145 * s * 1px;
+        height: 100 * s * 1px;
+        alignment: center;
+        Text { text: root.day_name; color: root.c_name; font-family: "SELAM"; font-size: cfg.fs_name * s * 1.3333px; }
+        Text { text: root.month; color: root.c_month; font-size: cfg.fs_month * s * 1.3333px; }
+        Text { text: root.year; color: root.c_year; font-size: cfg.fs_year * s * 1.3333px; }
+    }
+
+    TouchArea {
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.toggle-calendar();
+            } else if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                root.drag-end();
+            }
+        }
+        moved => {
+            root.drag-move((self.mouse-x - self.pressed-x) / 1px, (self.mouse-y - self.pressed-y) / 1px);
+        }
+        double-clicked => { root.open-settings(); }
+    }
+}
+
+// ---------------------------------------------------------------- Calendar
+export component CalendarWindow inherits Window {
+    in property <string> heading;
+    in property <[CalCell]> cells;
+    in property <string> summary;
+    callback prev();
+    callback next();
+    title: "የኢትዮጵያ ቀን መቁጠሪያ";
+    width: 308px;
+    height: 372px;
+    background: #1b222c;
+    default-font-family: "Geez Futura";
+
+    Button { x: 8px; y: 8px; width: 44px; height: 32px; text: "◀"; clicked => { root.prev(); } }
+    Button { x: 256px; y: 8px; width: 44px; height: 32px; text: "▶"; clicked => { root.next(); } }
+    Text { x: 56px; y: 8px; width: 196px; height: 32px; text: root.heading; color: #fff; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+
+    for d[i] in ["እ", "ሰ", "ማ", "ረ", "ሐ", "ዓ", "ቅ"] : Text {
+        x: i * 42px; y: 50px; width: 42px; height: 22px;
+        text: d; color: #8fb8ff; font-size: 14px;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+
+    for c[i] in root.cells : Rectangle {
+        x: Math.mod(i, 7) * 42px;
+        y: 76px + Math.floor(i / 7) * 38px;
+        width: 42px;
+        height: 38px;
+        Rectangle {
+            x: 3px; y: 3px; width: parent.width - 6px; height: parent.height - 6px;
+            border-radius: 8px;
+            background: c.empty ? transparent : c.today ? #3d7bff : c.holiday ? #8a3040 : transparent;
+            Text { text: c.text; color: #fff; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+
+    Text {
+        x: 10px; y: 312px; width: 288px; height: 54px;
+        text: root.summary; color: #ffb3bd; font-size: 12px; wrap: word-wrap;
+    }
+}
+
+// ---------------------------------------------------------------- Settings
+component SliderRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> minimum;
+    in property <float> maximum;
+    in-out property <float> value;
+    callback edited(float);
+    spacing: 8px;
+    Text { text: root.label; width: 120px; color: #222; vertical-alignment: center; }
+    Slider {
+        minimum: root.minimum;
+        maximum: root.maximum;
+        value <=> root.value;
+        changed(v) => { root.edited(v); }
+    }
+    Text { text: "\{Math.round(root.value * 10) / 10}"; width: 40px; color: #222; vertical-alignment: center; }
+}
+
+component ColorRow inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <string> hex;
+    callback edited(string);
+    spacing: 6px;
+    Text { text: root.label; width: 80px; color: #222; vertical-alignment: center; }
+    LineEdit { width: 90px; text <=> root.hex; edited(t) => { root.edited(t); } }
+    for sw[i] in [
+        { h: "#FFFFFF", c: #FFFFFF }, { h: "#000000", c: #000000 }, { h: "#8FB8FF", c: #8FB8FF },
+        { h: "#FFD166", c: #FFD166 }, { h: "#06D6A0", c: #06D6A0 }, { h: "#EF476F", c: #EF476F },
+        { h: "#C77DFF", c: #C77DFF }, { h: "#9AA5B1", c: #9AA5B1 },
+    ] : Rectangle {
+        width: 20px; height: 20px; background: sw.c; border-radius: 10px;
+        border-width: 1px; border-color: #888;
+        TouchArea { clicked => { root.hex = sw.h; root.edited(sw.h); } }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    in-out property <Cfg> cfg;
+    callback changed();
+    callback align(int);
+    callback quit();
+    title: "EthioWidget Settings";
+    width: 480px;
+    height: 700px;
+    background: #f3f3f3;
+
+    ScrollView {
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            alignment: start;
+
+            Text { text: "Theme"; font-weight: 700; color: #222; }
+            HorizontalLayout {
+                spacing: 8px;
+                Button { text: "Dark Blue"; clicked => { root.cfg.theme = 0; root.changed(); } }
+                Button { text: "Black"; clicked => { root.cfg.theme = 1; root.changed(); } }
+                Button { text: "Light"; clicked => { root.cfg.theme = 2; root.changed(); } }
+            }
+
+            Text { text: "Glass effect"; font-weight: 700; color: #222; }
+            CheckBox { text: "Enable glass (Acrylic / Vibrancy)"; checked: root.cfg.glass; toggled => { root.cfg.glass = self.checked; root.changed(); } }
+            SliderRow { label: "Blur strength"; minimum: 0; maximum: 255; value: root.cfg.blur; edited(v) => { root.cfg.blur = v; root.changed(); } }
+            SliderRow { label: "Opacity"; minimum: 0.2; maximum: 1; value: root.cfg.opacity; edited(v) => { root.cfg.opacity = v; root.changed(); } }
+
+            Text { text: "Position"; font-weight: 700; color: #222; }
+            HorizontalLayout {
+                spacing: 8px;
+                Button { text: "Top-Left"; clicked => { root.align(0); } }
+                Button { text: "Top-Right"; clicked => { root.align(1); } }
+                Button { text: "Bottom-Left"; clicked => { root.align(2); } }
+                Button { text: "Bottom-Right"; clicked => { root.align(3); } }
+            }
+
+            Text { text: "Size & crop"; font-weight: 700; color: #222; }
+            SliderRow { label: "Scale"; minimum: 0.5; maximum: 2; value: root.cfg.scale; edited(v) => { root.cfg.scale = v; root.changed(); } }
+            SliderRow { label: "Crop left"; minimum: 0; maximum: 60; value: root.cfg.cl; edited(v) => { root.cfg.cl = v; root.changed(); } }
+            SliderRow { label: "Crop right"; minimum: 0; maximum: 60; value: root.cfg.cr; edited(v) => { root.cfg.cr = v; root.changed(); } }
+            SliderRow { label: "Crop top"; minimum: 0; maximum: 30; value: root.cfg.ct; edited(v) => { root.cfg.ct = v; root.changed(); } }
+            SliderRow { label: "Crop bottom"; minimum: 0; maximum: 30; value: root.cfg.cb; edited(v) => { root.cfg.cb = v; root.changed(); } }
+            SliderRow { label: "Corner radius"; minimum: 0; maximum: 50; value: root.cfg.radius; edited(v) => { root.cfg.radius = v; root.changed(); } }
+
+            Text { text: "Font size (pt)"; font-weight: 700; color: #222; }
+            SliderRow { label: "Day number"; minimum: 10; maximum: 60; value: root.cfg.fs_num; edited(v) => { root.cfg.fs_num = v; root.changed(); } }
+            SliderRow { label: "Day name"; minimum: 8; maximum: 40; value: root.cfg.fs_name; edited(v) => { root.cfg.fs_name = v; root.changed(); } }
+            SliderRow { label: "Month"; minimum: 6; maximum: 30; value: root.cfg.fs_month; edited(v) => { root.cfg.fs_month = v; root.changed(); } }
+            SliderRow { label: "Year"; minimum: 6; maximum: 30; value: root.cfg.fs_year; edited(v) => { root.cfg.fs_year = v; root.changed(); } }
+
+            Text { text: "Colors"; font-weight: 700; color: #222; }
+            ColorRow { label: "Day number"; hex: root.cfg.c_num; edited(t) => { root.cfg.c_num = t; root.changed(); } }
+            ColorRow { label: "Day name"; hex: root.cfg.c_name; edited(t) => { root.cfg.c_name = t; root.changed(); } }
+            ColorRow { label: "Month"; hex: root.cfg.c_month; edited(t) => { root.cfg.c_month = t; root.changed(); } }
+            ColorRow { label: "Year"; hex: root.cfg.c_year; edited(t) => { root.cfg.c_year = t; root.changed(); } }
+
+            Text { text: "System"; font-weight: 700; color: #222; }
+            CheckBox { text: "Lock position"; checked: root.cfg.lock; toggled => { root.cfg.lock = self.checked; root.changed(); } }
+            CheckBox { text: "Start with system"; checked: root.cfg.startup; toggled => { root.cfg.startup = self.checked; root.changed(); } }
+            Button { text: "Quit EthioWidget"; clicked => { root.quit(); } }
+        }
+    }
+}

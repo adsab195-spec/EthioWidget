@@ -1,0 +1,57 @@
+name: Build EthioWidget
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag, e.g. v1.0 (optional)"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+env:
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows, ext: .exe }
+          - { os: macos-latest,   name: macOS,   ext: "" }
+          - { os: ubuntu-latest,  name: Linux,   ext: "" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libfontconfig1-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
+      - name: Build
+        run: cargo build --release
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p out
+          # copy every executable produced in target/release (top level only)
+          find target/release -maxdepth 1 -type f \( -name "*.exe" -o ! -name "*.*" \) -exec cp {} out/ \;
+          cd out && ls -l
+          7z a ../EthioWidget_${{ matrix.name }}.zip . >/dev/null 2>&1 || zip -r ../EthioWidget_${{ matrix.name }}.zip .
+      - name: Attach to release
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --repo "${{ github.repository }}" --title "EthioWidget $RELEASE_TAG" --generate-notes
+          gh release upload "$RELEASE_TAG" EthioWidget_${{ matrix.name }}.zip --clobber --repo "${{ github.repository }}"
+      - name: Upload artifact (no tag)
+        if: env.RELEASE_TAG == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: EthioWidget-${{ matrix.name }}
+          path: EthioWidget_${{ matrix.name }}.zip
+          retention-days: 1
