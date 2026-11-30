@@ -1,4 +1,0 @@
-cd C:\Users\ADS\myApps\EthioWidget
-myenv\Scripts\activate
-python EthioWidget.py
-python build.py

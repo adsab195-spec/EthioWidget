@@ -3,3 +3,10 @@ build/
 *.spec
 __pycache__/
 *.pyc
+myenv/
+.venv/
+*.zip
+*.pdf
+*.txt
+!requirements.txt
+settings.json
