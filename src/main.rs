@@ -35,7 +35,7 @@ fn to_cfg(s: &Settings) -> Cfg {
         fs_num: s.fs_num, fs_name: s.fs_name, fs_month: s.fs_month, fs_year: s.fs_year,
         c_num: s.c_num.as_str().into(), c_name: s.c_name.as_str().into(),
         c_month: s.c_month.as_str().into(), c_year: s.c_year.as_str().into(),
-        lock: s.lock, startup: s.startup,
+        lock: s.lock, startup: s.startup, style: s.style,
     }
 }
 
@@ -47,7 +47,7 @@ fn from_cfg(c: &Cfg, old: &Settings) -> Settings {
         fs_num: c.fs_num, fs_name: c.fs_name, fs_month: c.fs_month, fs_year: c.fs_year,
         c_num: c.c_num.to_string(), c_name: c.c_name.to_string(),
         c_month: c.c_month.to_string(), c_year: c.c_year.to_string(),
-        lock: c.lock, startup: c.startup,
+        lock: c.lock, startup: c.startup, style: c.style,
         has_pos: old.has_pos, x: old.x, y: old.y,
     }
 }
@@ -76,7 +76,7 @@ fn apply_glass(win: &slint::Window, s: &Settings) {
 fn apply(w: &WidgetWindow, s: &Settings) {
     w.set_cfg(to_cfg(s));
     w.set_c_num(parse_hex(&s.c_num).unwrap_or(Color::from_rgb_u8(255, 255, 255)));
-    w.set_c_name(parse_hex(&s.c_name).unwrap_or(Color::from_rgb_u8(255, 255, 255)));
+    w.set_c_name(parse_hex(&s.c_name).unwrap_or(Color::from_rgb_u8(127, 178, 255)));
     w.set_c_month(parse_hex(&s.c_month).unwrap_or(Color::from_rgb_u8(255, 255, 255)));
     w.set_c_year(parse_hex(&s.c_year).unwrap_or(Color::from_rgb_u8(181, 185, 194)));
     apply_glass(w.window(), s);

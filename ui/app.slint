@@ -7,7 +7,7 @@ export struct Cfg {
     cl: float, cr: float, ct: float, cb: float, radius: float,
     fs_num: float, fs_name: float, fs_month: float, fs_year: float,
     c_num: string, c_name: string, c_month: string, c_year: string,
-    lock: bool, startup: bool,
+    lock: bool, startup: bool, style: int,
 }
 
 export global Th {
@@ -22,10 +22,21 @@ export global Th {
 export struct CalCell { text: string, today: bool, holiday: bool, empty: bool }
 
 // ---------------------------------------------------------------- Widget
+component FadeLine inherits Rectangle {
+    in property <color> accent;
+    in property <length> unit;
+    background: @linear-gradient(180deg, transparent 0%, root.accent 30%, root.accent 70%, transparent 100%);
+    Rectangle {
+        x: -3 * root.unit; y: 0px; width: parent.width + 6 * root.unit; height: parent.height;
+        border-radius: 4 * root.unit;
+        background: @linear-gradient(180deg, transparent 0%, root.accent.with-alpha(0.22) 50%, transparent 100%);
+    }
+}
+
 export component WidgetWindow inherits Window {
     in property <Cfg> cfg;
     in property <color> c_num: #fff;
-    in property <color> c_name: #8fb8ff;
+    in property <color> c_name: #7fb2ff;
     in property <color> c_month: #fff;
     in property <color> c_year: #9aa5b1;
     in property <string> day_num;
@@ -41,86 +52,134 @@ export component WidgetWindow inherits Window {
     background: transparent;
     title: "EthioWidget";
     default-font-family: "Geez Futura";
-    width: (250 - cfg.cl - cfg.cr) * cfg.scale * 1px;
-    height: (100 - cfg.ct - cfg.cb) * cfg.scale * 1px;
-    property <float> s: cfg.scale;
+    property <length> u: cfg.scale * 1px;
+    property <float> bh: 80;
+    property <float> bw: cfg.style == 1 || cfg.style == 3 ? 252 : cfg.style == 2 ? 200 : 180;
+    property <color> chip-bg: cfg.theme == 2 ? #0000000d : #ffffff14;
+    property <color> chip-bd: cfg.theme == 2 ? #00000026 : #ffffff29;
+    width: (bw - cfg.cl - cfg.cr) * u;
+    height: (bh - cfg.ct - cfg.cb) * u;
 
+    // Card: gradient, hairline border, top sheen
     Rectangle {
-        border-radius: cfg.radius * s * 1px;
-        clip: true;
-        Image {
-            x: -cfg.cl * s * 1px;
-            y: -cfg.ct * s * 1px;
-            width: 250 * s * 1px;
-            height: 100 * s * 1px;
-            opacity: cfg.glass ? cfg.opacity * 0.45 : cfg.opacity;
-            source: cfg.theme == 0 ? @image-url("../Assets/Images/Dark blue - design.png")
-                  : cfg.theme == 1 ? @image-url("../Assets/Images/Black - design.png")
-                  : @image-url("../Assets/Images/light color - design.png");
+        border-radius: cfg.radius * u;
+        opacity: cfg.glass ? cfg.opacity * 0.5 : cfg.opacity;
+        background: @linear-gradient(160deg,
+            cfg.theme == 0 ? #2b3a54 : cfg.theme == 1 ? #202024 : #ffffff,
+            cfg.theme == 0 ? #172030 : cfg.theme == 1 ? #0a0a0c : #e4e9f1);
+        border-width: 1px;
+        border-color: cfg.theme == 2 ? #0000001f : #ffffff26;
+        Rectangle {
+            x: 1px; y: 1px; width: parent.width - 2px; height: parent.height * 0.5;
+            border-radius: cfg.radius * u;
+            background: @linear-gradient(180deg, #ffffff17 0%, transparent 100%);
         }
     }
 
-    // Day number inside the circle
-    Text {
-        x: (13 - cfg.cl) * s * 1px;
-        y: (16 - cfg.ct) * s * 1px;
-        width: 68 * s * 1px;
-        height: 68 * s * 1px;
-        text: root.day_num;
-        color: root.c_num;
-        font-family: "Nokia Pure Headline";
-        font-size: cfg.fs_num * s * 1.3333px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    // Day name (left of the divider)
-    Text {
-        x: (84 - cfg.cl) * s * 1px;
-        y: (16 - cfg.ct) * s * 1px;
-        width: 54 * s * 1px;
-        height: 68 * s * 1px;
-        text: root.day_name;
-        color: root.c_name;
-        font-family: "Nokia Pure Headline";
-        font-size: cfg.fs_name * s * 1.3333px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    // Vertical divider - same color as the day name
+    // Canvas (moved by the crop sliders)
     Rectangle {
-        x: (139 - cfg.cl) * s * 1px;
-        y: (17.5 - cfg.ct) * s * 1px;
-        width: 2 * s * 1px;
-        height: 65 * s * 1px;
-        border-radius: 1 * s * 1px;
-        background: root.c_name;
-    }
+        x: -cfg.cl * u;
+        y: -cfg.ct * u;
+        width: bw * u;
+        height: bh * u;
 
-    // Month (large) + year (small)
-    Text {
-        x: (148 - cfg.cl) * s * 1px;
-        y: (21 - cfg.ct) * s * 1px;
-        width: 98 * s * 1px;
-        height: 36 * s * 1px;
-        text: root.month;
-        color: root.c_month;
-        font-family: "Nokia Pure Headline";
-        font-size: cfg.fs_month * s * 1.3333px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    Text {
-        x: (148 - cfg.cl) * s * 1px;
-        y: (55 - cfg.ct) * s * 1px;
-        width: 98 * s * 1px;
-        height: 26 * s * 1px;
-        text: root.year;
-        color: root.c_year;
-        font-size: cfg.fs_year * s * 1.3333px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        // soft accent glow behind the day number
+        Rectangle {
+            x: 2 * u; y: 5 * u; width: 74 * u; height: 70 * u; border-radius: 35 * u;
+            background: @radial-gradient(circle, root.c_name.with-alpha(0.16) 0%, transparent 100%);
+        }
+        Text {
+            x: 8 * u; y: 0px; width: 62 * u; height: bh * u;
+            text: root.day_num; color: root.c_num;
+            font-family: "Nokia Pure Headline";
+            font-size: cfg.fs_num * 1.3333 * u;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+
+        // ---- Style 0: stacked
+        if cfg.style == 0 : Rectangle {
+            FadeLine { x: 72 * u; y: 14 * u; width: 2 * u; height: 52 * u; accent: root.c_name; unit: u; }
+            VerticalLayout {
+                x: 84 * u; y: 0px; width: 84 * u; height: bh * u;
+                alignment: center; spacing: 0px;
+                Text { text: root.day_name; color: root.c_name; font-family: "Nokia Pure Headline"; font-size: cfg.fs_name * 1.3333 * u; }
+                Text { text: root.month; color: root.c_month; font-family: "Nokia Pure Headline"; font-size: cfg.fs_month * 1.3333 * u; }
+                Text { text: root.year; color: root.c_year; font-size: cfg.fs_year * 1.3333 * u; }
+            }
+        }
+
+        // ---- Style 1: glowing divider, spaced year
+        if cfg.style == 1 : Rectangle {
+            Text {
+                x: 74 * u; y: 0px; width: 60 * u; height: bh * u;
+                text: root.day_name; color: root.c_name; font-family: "Nokia Pure Headline";
+                font-size: cfg.fs_name * 1.2 * 1.3333 * u;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            FadeLine { x: 138 * u; y: 10 * u; width: 2 * u; height: 60 * u; accent: root.c_name; unit: u; }
+            Text {
+                x: 148 * u; y: 14 * u; width: 92 * u; height: 36 * u;
+                text: root.month; color: root.c_month; font-family: "Nokia Pure Headline";
+                font-size: cfg.fs_month * 1.1 * 1.3333 * u;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            Text {
+                x: 148 * u; y: 48 * u; width: 92 * u; height: 20 * u;
+                text: "— " + root.year + " —"; color: root.c_year; letter-spacing: 1.5 * u;
+                font-size: cfg.fs_year * 1.3333 * u;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+
+        // ---- Style 2: large day name + chip
+        if cfg.style == 2 : Rectangle {
+            FadeLine { x: 72 * u; y: 14 * u; width: 2 * u; height: 52 * u; accent: root.c_name; unit: u; }
+            Text {
+                x: 84 * u; y: 6 * u; width: 110 * u; height: 34 * u;
+                text: root.day_name; color: root.c_name; font-family: "Nokia Pure Headline";
+                font-size: cfg.fs_name * 1.45 * 1.3333 * u;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                x: 84 * u; y: 44 * u; width: 104 * u; height: 22 * u; border-radius: 11 * u;
+                background: root.chip-bg; border-width: 1px; border-color: root.chip-bd;
+                Rectangle { x: 8 * u; y: 8.5 * u; width: 5 * u; height: 5 * u; border-radius: 2.5 * u; background: root.c_name; }
+                Rectangle { x: parent.width - 13 * u; y: 8.5 * u; width: 5 * u; height: 5 * u; border-radius: 2.5 * u; background: root.c_name; }
+                Text {
+                    x: 14 * u; width: parent.width - 28 * u; height: parent.height;
+                    text: root.month + " " + root.year; color: root.c_month; font-family: "Nokia Pure Headline";
+                    font-size: cfg.fs_year * 0.85 * 1.3333 * u;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+        }
+
+        // ---- Style 3: solid divider + year pill
+        if cfg.style == 3 : Rectangle {
+            Text {
+                x: 74 * u; y: 0px; width: 60 * u; height: bh * u;
+                text: root.day_name; color: root.c_name; font-family: "Nokia Pure Headline";
+                font-size: cfg.fs_name * 1.2 * 1.3333 * u;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            Rectangle { x: 136 * u; y: 14 * u; width: 6 * u; height: 52 * u; border-radius: 3 * u; background: root.c_name.with-alpha(0.22); }
+            Rectangle { x: 138 * u; y: 14 * u; width: 2 * u; height: 52 * u; border-radius: 1 * u; background: root.c_name; }
+            Text {
+                x: 148 * u; y: 10 * u; width: 92 * u; height: 36 * u;
+                text: root.month; color: root.c_month; font-family: "Nokia Pure Headline";
+                font-size: cfg.fs_month * 1.1 * 1.3333 * u;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            Rectangle {
+                x: 159 * u; y: 46 * u; width: 70 * u; height: 20 * u; border-radius: 10 * u;
+                background: root.chip-bg; border-width: 1px; border-color: root.chip-bd;
+                Text {
+                    text: "— " + root.year + " —"; color: root.c_year; letter-spacing: 1.2 * u;
+                    font-size: cfg.fs_year * 0.95 * 1.3333 * u;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+        }
     }
 
     TouchArea {
@@ -291,7 +350,7 @@ export component SettingsWindow inherits Window {
     background: transparent;
     title: "EthioWidget Settings";
     width: 730px;
-    height: 478px;
+    height: 520px;
 
     Rectangle {
         background: Th.bg;
@@ -309,9 +368,9 @@ export component SettingsWindow inherits Window {
                 Title { text: "THEME"; }
                 HorizontalLayout {
                     spacing: 6px;
-                    FlatButton { text: "Dark Blue"; active: root.cfg.theme == 0; clicked => { root.cfg.theme = 0; root.changed(); } }
-                    FlatButton { text: "Black"; active: root.cfg.theme == 1; clicked => { root.cfg.theme = 1; root.changed(); } }
-                    FlatButton { text: "Light"; active: root.cfg.theme == 2; clicked => { root.cfg.theme = 2; root.changed(); } }
+                    FlatButton { text: "Dark Blue"; active: root.cfg.theme == 0; clicked => { root.cfg.theme = 0; root.cfg.c_num = "#FFFFFF"; root.cfg.c_name = "#7FB2FF"; root.cfg.c_month = "#FFFFFF"; root.cfg.c_year = "#9AA5B1"; root.changed(); } }
+                    FlatButton { text: "Black"; active: root.cfg.theme == 1; clicked => { root.cfg.theme = 1; root.cfg.c_num = "#FFFFFF"; root.cfg.c_name = "#7FB2FF"; root.cfg.c_month = "#FFFFFF"; root.cfg.c_year = "#9AA5B1"; root.changed(); } }
+                    FlatButton { text: "Light"; active: root.cfg.theme == 2; clicked => { root.cfg.theme = 2; root.cfg.c_num = "#1B1F27"; root.cfg.c_name = "#2F6BFF"; root.cfg.c_month = "#1B1F27"; root.cfg.c_year = "#6B7280"; root.changed(); } }
                 }
                 Title { text: "GLASS EFFECT"; }
                 Check { text: "Enable glass (Acrylic / Vibrancy)"; checked: root.cfg.glass; toggled(v) => { root.cfg.glass = v; root.changed(); } }
@@ -337,6 +396,14 @@ export component SettingsWindow inherits Window {
             VerticalLayout {
                 spacing: 6px;
                 alignment: start;
+                Title { text: "TEXT STYLE"; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    FlatButton { text: "Stacked"; active: root.cfg.style == 0; clicked => { root.cfg.style = 0; root.changed(); } }
+                    FlatButton { text: "Glow"; active: root.cfg.style == 1; clicked => { root.cfg.style = 1; root.changed(); } }
+                    FlatButton { text: "Chip"; active: root.cfg.style == 2; clicked => { root.cfg.style = 2; root.changed(); } }
+                    FlatButton { text: "Pill"; active: root.cfg.style == 3; clicked => { root.cfg.style = 3; root.changed(); } }
+                }
                 Title { text: "FONT SIZE (PT)"; }
                 SliderRow { label: "Day number"; minimum: 10; maximum: 60; value: root.cfg.fs_num; edited(v) => { root.cfg.fs_num = v; root.changed(); } }
                 SliderRow { label: "Day name"; minimum: 8; maximum: 40; value: root.cfg.fs_name; edited(v) => { root.cfg.fs_name = v; root.changed(); } }

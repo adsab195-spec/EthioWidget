@@ -30,6 +30,7 @@ pub struct Settings {
     pub c_year: String,
     pub lock: bool,
     pub startup: bool,
+    pub style: i32, // text style 0..3
     pub has_pos: bool,
     pub x: i32,
     pub y: i32,
@@ -38,12 +39,12 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            ver: 3, theme: 0, glass: false, blur: 160.0, opacity: 1.0, scale: 1.0,
-            cl: 0.0, cr: 0.0, ct: 0.0, cb: 0.0, radius: 0.0,
-            fs_num: 27.0, fs_name: 18.0, fs_month: 16.5, fs_year: 13.0,
-            c_num: "#FFFFFF".into(), c_name: "#FFFFFF".into(),
-            c_month: "#FFFFFF".into(), c_year: "#B5B9C2".into(),
-            lock: false, startup: false, has_pos: false, x: 0, y: 0,
+            ver: 5, theme: 0, glass: false, blur: 160.0, opacity: 1.0, scale: 1.0,
+            cl: 0.0, cr: 0.0, ct: 0.0, cb: 0.0, radius: 22.0,
+            fs_num: 30.0, fs_name: 12.0, fs_month: 16.0, fs_year: 10.0,
+            c_num: "#FFFFFF".into(), c_name: "#7FB2FF".into(),
+            c_month: "#FFFFFF".into(), c_year: "#9AA5B1".into(),
+            lock: false, startup: false, style: 0, has_pos: false, x: 0, y: 0,
         }
     }
 }
@@ -69,13 +70,13 @@ impl Settings {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        if s.ver < 3 {
+        if s.ver < 5 {
             // older file: adopt the new pill design defaults
             let d = Settings::default();
             s.cr = d.cr; s.radius = d.radius;
             s.fs_num = d.fs_num; s.fs_name = d.fs_name; s.fs_month = d.fs_month; s.fs_year = d.fs_year;
             s.c_num = d.c_num; s.c_name = d.c_name; s.c_month = d.c_month; s.c_year = d.c_year;
-            s.ver = 3;
+            s.ver = 5;
         }
         s
     }
