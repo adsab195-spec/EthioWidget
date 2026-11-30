@@ -183,6 +183,7 @@ def _default_settings():
         "home_name":     "Addis Ababa",
         "home_lat":      9.03,
         "home_lon":      38.74,
+        "home_tz":       "Africa/Addis_Ababa",
         "glass_enabled": True,
         "glass_blur":    2,
         "glass_opacity": 89,
@@ -536,6 +537,8 @@ def icon_img(name, size, color):
     elif name == "close":
         line([(.30, .30), (.70, .70)]); line([(.70, .30), (.30, .70)])
     elif name == "check":  line([(.26, .52), (.43, .69), (.74, .33)])
+    elif name == "plus":
+        line([(.50, .24), (.50, .76)], lw * 1.2); line([(.24, .50), (.76, .50)], lw * 1.2)
     elif name == "eyedrop":
         line([(.24, .76), (.58, .42)], lw * 1.7)
         x, y = P(.70, .30); r = .17 * S
@@ -708,6 +711,49 @@ class EyeDropper(tk.Toplevel):
 # ═══════════════════════════════════════════════════════════════════════════
 # CALENDAR POPUP
 # ═══════════════════════════════════════════════════════════════════════════
+TASKS_FILE = os.path.join(APPDATA_DIR, "tasks.json")
+
+class TaskStore:
+    """Per-day to-do lists, keyed by Ethiopian date, saved to %APPDATA%\\EthioWidget\\tasks.json."""
+    def __init__(self):
+        self.data = {}
+        try:
+            with open(TASKS_FILE, encoding="utf-8") as fh:
+                d = json.load(fh)
+            if isinstance(d, dict): self.data = d
+        except Exception:
+            pass
+
+    @staticmethod
+    def key(y, m, d): return f"{y}-{m}-{d}"
+    def get(self, k):  return self.data.get(k, [])
+
+    def _save(self):
+        try:
+            tmp = TASKS_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self.data, fh, ensure_ascii=False, indent=1)
+            os.replace(tmp, TASKS_FILE)
+        except Exception as e:
+            print("Task save error:", e)
+
+    def add(self, k, text):
+        self.data.setdefault(k, []).append({"t": text, "d": False}); self._save()
+    def toggle(self, k, i):
+        try: self.data[k][i]["d"] = not self.data[k][i]["d"]; self._save()
+        except (KeyError, IndexError): pass
+    def remove(self, k, i):
+        try:
+            del self.data[k][i]
+            if not self.data[k]: del self.data[k]
+            self._save()
+        except (KeyError, IndexError): pass
+
+def _ellipsize(fnt, text, maxw):
+    if fnt.measure(text) <= maxw: return text
+    while text and fnt.measure(text + "…") > maxw: text = text[:-1]
+    return text.rstrip() + "…"
+
 class CalendarPopup(tk.Toplevel):
     W, H   = 316, 606
     MAP_Y  = 450             # top of the day/night map
@@ -749,6 +795,10 @@ class CalendarPopup(tk.Toplevel):
         if settings.get("glass_enabled", False):
             backdrop = grab_backdrop(px, py, self.W, self.H, blur=16)
         self._tick_job = None
+        self.tasks   = TaskStore()
+        self._sheet  = None          # (ey, em, day) while the task sheet is open
+        self._entry  = None
+        self._rc_day = False
         self._build(backdrop)
         self._render()
         self._build_map()
@@ -757,11 +807,11 @@ class CalendarPopup(tk.Toplevel):
         self.deiconify(); self.lift()
         try: self.focus_force()
         except tk.TclError: pass
-        self.bind("<Escape>",     lambda e: self.destroy())
-        self.bind("<Left>",       lambda e: self._prev())
-        self.bind("<Right>",      lambda e: self._next())
-        self.bind("<MouseWheel>", lambda e: self._prev() if e.delta > 0 else self._next())
-        self.bind("<Button-3>",   lambda e: self.destroy())
+        self.bind("<Escape>",     self._on_escape)
+        self.bind("<Left>",       lambda e: None if self._typing() else self._prev())
+        self.bind("<Right>",      lambda e: None if self._typing() else self._next())
+        self.bind("<MouseWheel>", self._on_wheel)
+        self.bind("<Button-3>",   self._on_bg_rclick)
 
     # ── static chrome ──────────────────────────────────────────────────────
     def _build(self, backdrop):
@@ -813,6 +863,7 @@ class CalendarPopup(tk.Toplevel):
         self._home = (s.get("home_name", "Addis Ababa"), float(s.get("home_lat", 9.03)),
                       float(s.get("home_lon", 38.74)))
         mw = W - 2 * P
+        self._home_tz = s.get("home_tz", "Africa/Addis_Ababa")
         self._dn = DN.DayNightMap(mw, c["bg"], radius=10)
         my = self.MAP_Y
         cv.create_line(P, 424, W - P, 424, fill=c["line"])
@@ -842,7 +893,7 @@ class CalendarPopup(tk.Toplevel):
 
     def _hover_city(self, name, lat, lon, tz, off):
         if tz is not None: tz_now = _city_now(tz, off)
-        else: tz_now = datetime.now().astimezone()
+        else: tz_now = _city_now(self._home_tz, 3)
         dec, sublon, _ = DN.sun_position(time.time())
         ph = DN.phase(DN.altitude(lat, lon, dec, sublon))
         label = self._home[0] if name == "home" else name
@@ -864,6 +915,7 @@ class CalendarPopup(tk.Toplevel):
         self.cv.coords(self._sun_glow, sx - 8, sy - 8, sx + 8, sy + 8)
         self.cv.coords(self._sun_core, sx - 4, sy - 4, sx + 4, sy + 4)
         self.cv.tag_raise(self._sun_glow); self.cv.tag_raise(self._sun_core); self.cv.tag_raise("cityd")
+        self.cv.tag_raise("sheet")
         for it, name, la, lo, tz, off in self._dots:
             ph = DN.phase(DN.altitude(la, lo, dec, sublon))
             self.cv.itemconfigure(it, fill={"Day": "#FF7A59", "Twilight": "#C77DFF", "Night": "#7C93FF"}[ph])
@@ -874,6 +926,8 @@ class CalendarPopup(tk.Toplevel):
             self.cv.itemconfigure(self._sr, text="☀ Polar day" if st == "polar_day" else "☾ Polar night")
             self.cv.itemconfigure(self._ss, text=""); self.cv.itemconfigure(self._dl, text="")
         else:
+            tzi = _city_now(self._home_tz, 3).tzinfo
+            rise, sset = rise.astimezone(tzi), sset.astimezone(tzi)
             mins = int((sset - rise).total_seconds() // 60)
             self.cv.itemconfigure(self._sr, text=f"↑ {_fmt_t(rise)}")
             self.cv.itemconfigure(self._ss, text=f"↓ {_fmt_t(sset)}")
@@ -895,6 +949,10 @@ class CalendarPopup(tk.Toplevel):
 
     # ── month view ─────────────────────────────────────────────────────────
     def _render(self):
+        self._render_month()
+        self.cv.tag_raise("sheet")          # keep the task sheet above freshly drawn items
+
+    def _render_month(self):
         cv, c, W = self.cv, self.c, self.W
         cv.delete("dyn")
         E = EthiopianDateEngine
@@ -920,23 +978,36 @@ class CalendarPopup(tk.Toplevel):
             is_today = (ey, em, day) == (t["year"], t["month"], t["day"])
             hol = holidays.get((em, day))
             if hol: listed.append((day, hol))
+            tl = self.tasks.get(TaskStore.key(ey, em, day))
+            is_sel = self._sheet == (ey, em, day)
 
             under = cv.create_image(cx, cy, tags="dyn",
-                                    image=self._i_today if is_today else (self._i_ring if hol else self._i_none))
+                                    image=self._i_today if is_today else (
+                                        rr_img(30, 30, outline=c["today"], ow=2) if is_sel else
+                                        (self._i_ring if hol else self._i_none)))
             fg = c["bg"] if is_today else (c["sunday"] if col == 6 else c["fg"])
-            cv.create_text(cx, cy - (2 if hol else 0), text=str(day), fill=fg, tags="dyn",
+            ny = cy - (4 if (tl and hol) else 3 if tl else 2 if hol else 0)
+            cv.create_text(cx, ny, text=str(day), fill=fg, tags="dyn",
                            font=_f(10, bold=is_today))
+            if tl:   # a line under the number when the day has tasks (dimmed once all are done)
+                lc = c["bg"] if is_today else (c["dim"] if all(t["d"] for t in tl) else c["today"])
+                ly = cy + (7 if hol else 8)
+                cv.create_line(cx - 7, ly, cx + 7, ly, width=2, fill=lc, capstyle="round", tags="dyn")
             if hol:
-                cv.create_image(cx, cy + 10, tags="dyn",
+                cv.create_image(cx, cy + (12.5 if tl else 10), tags="dyn",
                                 image=rr_img(4, 4, fill=c["bg"] if is_today else c["gold"]))
             hit = cv.create_image(cx, cy, image=self._i_blank, tags="dyn")
+            cv.tag_bind(hit, "<Button-3>", lambda e, d=day: self._on_day_rclick(d))
 
-            def enter(e, u=under, d=day, today=is_today, hol=bool(hol)):
-                if not today: cv.itemconfigure(u, image=self._i_hover)
+            def enter(e, u=under, d=day, today=is_today, hol=bool(hol), tl=tl):
+                if not today and self._sheet != (ey, em, d): cv.itemconfigure(u, image=self._i_hover)
                 gy, gm, gd = E.to_gregorian(ey, em, d)
-                cv.itemconfigure(greg, text=datetime(gy, gm, gd).strftime("%a, %d %b %Y"))
-            def leave(e, u=under, today=is_today, hol=bool(hol)):
-                if not today: cv.itemconfigure(u, image=self._i_ring if hol else self._i_none)
+                nt = len(tl)
+                cv.itemconfigure(greg, text=datetime(gy, gm, gd).strftime("%a, %d %b %Y")
+                                 + (f" · {nt} task{'s' if nt != 1 else ''}" if nt else ""))
+            def leave(e, u=under, d=day, today=is_today, hol=bool(hol)):
+                if not today and self._sheet != (ey, em, d):
+                    cv.itemconfigure(u, image=self._i_ring if hol else self._i_none)
                 cv.itemconfigure(greg, text="")
             cv.tag_bind(hit, "<Enter>", enter)
             cv.tag_bind(hit, "<Leave>", leave)
@@ -975,6 +1046,177 @@ class CalendarPopup(tk.Toplevel):
             cv.create_text(x + 24, y + 13, text=label, anchor="w", font=(GEEZ_FONT, 9),
                            fill=c["fg"], tags="dyn")
             x += w + 8
+
+    # ── per-day task sheet (right-click a day) ─────────────────────────────
+    SHEET_TOP, ROW_H, ROWS = 328, 31, 5
+
+    def _typing(self):
+        try: return self._entry is not None and self.focus_get() is self._entry
+        except Exception: return False
+
+    def _on_escape(self, e=None):
+        if self._sheet: self._close_sheet()
+        else: self.destroy()
+
+    def _on_wheel(self, e):
+        if self._sheet and e.y >= self.SHEET_TOP:
+            self._scroll += -1 if e.delta > 0 else 1
+            self._draw_tasks()
+        elif e.delta > 0: self._prev()
+        else: self._next()
+
+    def _on_bg_rclick(self, e):
+        if self._rc_day: self._rc_day = False; return
+        if self._sheet and e.y >= self.SHEET_TOP: self._close_sheet()
+        else: self.destroy()
+
+    def _on_day_rclick(self, day):
+        self._rc_day = True
+        self._open_sheet(day)
+        return "break"
+
+    def _open_sheet(self, day):
+        self._close_sheet(refresh=False)
+        self._sheet  = (self.view_year, self.view_month, day)
+        self._skey   = TaskStore.key(*self._sheet)
+        self._scroll = 0
+        self._build_sheet()
+        self._render()
+        self._draw_tasks()
+
+    def _close_sheet(self, refresh=True):
+        if self._entry is not None:
+            try: self._entry.destroy()
+            except Exception: pass
+            self._entry = None
+        self.cv.delete("sheet")
+        was, self._sheet = self._sheet, None
+        if was and refresh:
+            self._render()
+            try: self.focus_force()
+            except tk.TclError: pass
+
+    def _build_sheet(self):
+        cv, c, W, H = self.cv, self.c, self.W, self.H
+        E = EthiopianDateEngine
+        ey, em, day = self._sheet
+        x1, y1, x2, y2 = 10, self.SHEET_TOP, W - 10, H - 8
+        cv.create_image(x1, y1, anchor="nw", tags="sheet",
+                        image=rr_img(x2 - x1, y2 - y1, fill=_mix(c["bg"], c["fg"], .06),
+                                     outline=c["line"], r=14))
+        cv.create_text(26, y1 + 22, text=f"{E.MONTH_AM[em - 1]} {day}", anchor="w",
+                       font=_f(14, family=GEEZ_FONT), fill=c["fg"], tags="sheet")
+        self._sub = cv.create_text(26, y1 + 42, text="", anchor="w", font=_f(8),
+                                   fill=c["dim"], tags="sheet")
+        # close button
+        cx, cy = x2 - 28, y1 + 26
+        n = rr_img(26, 26, fill=_mix(c["bg"], c["fg"], .10))
+        h = rr_img(26, 26, fill=_mix(c["bg"], c["fg"], .22))
+        it = cv.create_image(cx, cy, image=n, tags=("sheet", "sx"))
+        cv.create_image(cx, cy, image=icon_img("close", 14, c["fg"]), tags=("sheet", "sx"))
+        cv.tag_bind("sx", "<Enter>",    lambda e: (cv.itemconfigure(it, image=h), cv.config(cursor="hand2")))
+        cv.tag_bind("sx", "<Leave>",    lambda e: (cv.itemconfigure(it, image=n), cv.config(cursor="")))
+        cv.tag_bind("sx", "<Button-1>", lambda e: self._close_sheet())
+
+        # entry pill + "+" button
+        ry = y1 + 72
+        pill = _mix(c["bg"], c["fg"], .12)
+        pi = cv.create_image(26, ry, anchor="w", image=rr_img(224, 32, fill=pill), tags="sheet")
+        ph = "Add a task…"
+        self._ph = True
+        e = self._entry = tk.Entry(self, bd=0, relief="flat", bg=pill, fg=c["dim"],
+                                   insertbackground=c["fg"], font=(UI_FONT, 10),
+                                   highlightthickness=0, selectbackground=c["today"],
+                                   selectforeground=c["bg"])
+        e.insert(0, ph)
+        def fin(_=None):
+            if self._ph: e.delete(0, "end"); e.config(fg=c["fg"]); self._ph = False
+        def fout(_=None):
+            if not e.get(): e.insert(0, ph); e.config(fg=c["dim"]); self._ph = True
+        def limit(_=None):
+            if not self._ph and len(e.get()) > 120: e.delete(120, "end")
+        e.bind("<FocusIn>", fin); e.bind("<FocusOut>", fout); e.bind("<KeyRelease>", limit)
+        e.bind("<Return>", lambda ev: self._add_task())
+        cv.create_window(38, ry, window=e, anchor="w", width=200, height=22, tags="sheet")
+        cv.tag_bind(pi, "<Button-1>", lambda ev: e.focus_force())
+        px = x2 - 32
+        ab = rr_img(32, 32, fill=c["today"])
+        abh = rr_img(32, 32, fill=_mix(c["today"], "#FFFFFF", .22))
+        ai = cv.create_image(px, ry, image=ab, tags=("sheet", "sadd"))
+        cv.create_image(px, ry, image=icon_img("plus", 18, c["bg"]), tags=("sheet", "sadd"))
+        cv.tag_bind("sadd", "<Enter>",    lambda ev: (cv.itemconfigure(ai, image=abh), cv.config(cursor="hand2")))
+        cv.tag_bind("sadd", "<Leave>",    lambda ev: (cv.itemconfigure(ai, image=ab), cv.config(cursor="")))
+        cv.tag_bind("sadd", "<Button-1>", lambda ev: self._add_task())
+        e.focus_force()
+
+    def _add_task(self):
+        e = self._entry
+        if e is None or self._ph: return
+        text = e.get().strip()
+        if not text: return
+        self.tasks.add(self._skey, text)
+        e.delete(0, "end")
+        self._scroll = 10 ** 6                      # jump to the new task
+        self._draw_tasks(); self._render()
+        e.focus_force()
+
+    def _toggle_task(self, i):
+        self.tasks.toggle(self._skey, i); self._draw_tasks(); self._render()
+
+    def _delete_task(self, i):
+        self.tasks.remove(self._skey, i); self._draw_tasks(); self._render()
+
+    def _draw_tasks(self):
+        if not self._sheet: return
+        cv, c, W = self.cv, self.c, self.W
+        cv.delete("srows")
+        ey, em, day = self._sheet
+        gy, gm, gd = EthiopianDateEngine.to_gregorian(ey, em, day)
+        items = self.tasks.get(self._skey)
+        done = sum(1 for t in items if t["d"])
+        cv.itemconfigure(self._sub, text=datetime(gy, gm, gd).strftime("%A, %d %B %Y")
+                         + (f"  ·  {done}/{len(items)} done" if items else ""))
+        n, R, RH = len(items), self.ROWS, self.ROW_H
+        self._scroll = max(0, min(self._scroll, max(0, n - R)))
+        y0 = self.SHEET_TOP + 96
+        tg = ("sheet", "srows")
+        if not n:
+            cv.create_text(W / 2, y0 + 44, text="No tasks for this day", font=_f(10),
+                           fill=c["dim"], tags=tg)
+            cv.create_text(W / 2, y0 + 66, text="Type above, then press Enter or +",
+                           font=_f(8), fill=c["faint"], tags=tg)
+            return
+        fn  = tkfont.Font(family=UI_FONT, size=10)
+        fnd = (UI_FONT, 10, "overstrike")
+        for k, i in enumerate(range(self._scroll, min(n, self._scroll + R))):
+            t, cy = items[i], y0 + k * RH + RH / 2
+            if k: cv.create_line(26, y0 + k * RH, W - 28, y0 + k * RH, fill=c["line"], tags=tg)
+            if t["d"]:
+                cv.create_image(36, cy, image=rr_img(18, 18, fill=c["today"]), tags=tg)
+                cv.create_image(36, cy, image=icon_img("check", 12, c["bg"]), tags=tg)
+            else:
+                cv.create_image(36, cy, image=rr_img(18, 18, outline=c["dim"], ow=2), tags=tg)
+            cv.create_text(52, cy, anchor="w", text=_ellipsize(fn, t["t"], 204),
+                           font=fnd if t["d"] else (UI_FONT, 10),
+                           fill=c["dim"] if t["d"] else c["fg"], tags=tg)
+            hit = cv.create_image(26, cy, anchor="w", image=blank_img(238, RH - 2), tags=tg)
+            cv.tag_bind(hit, "<Enter>",    lambda e: cv.config(cursor="hand2"))
+            cv.tag_bind(hit, "<Leave>",    lambda e: cv.config(cursor=""))
+            cv.tag_bind(hit, "<Button-1>", lambda e, i=i: self._toggle_task(i))
+            dx = W - 40
+            dimg = icon_img("close", 12, c["dim"]); dhov = icon_img("close", 12, c["sunday"])
+            di = cv.create_image(dx, cy, image=dimg, tags=tg)
+            dh = cv.create_image(dx, cy, image=blank_img(24, 24), tags=tg)
+            cv.tag_bind(dh, "<Enter>",    lambda e, di=di, im=dhov: (cv.itemconfigure(di, image=im), cv.config(cursor="hand2")))
+            cv.tag_bind(dh, "<Leave>",    lambda e, di=di, im=dimg: (cv.itemconfigure(di, image=im), cv.config(cursor="")))
+            cv.tag_bind(dh, "<Button-1>", lambda e, i=i: self._delete_task(i))
+        if n > R:   # slim scroll bar
+            top, bot = y0 + 6, y0 + R * RH - 6
+            cv.create_line(W - 19, top, W - 19, bot, width=3, fill=c["line"], capstyle="round", tags=tg)
+            th = max(14, (bot - top) * R / n)
+            ty = top + (bot - top - th) * (self._scroll / (n - R))
+            cv.create_line(W - 19, ty, W - 19, ty + th, width=3, fill=c["dim"], capstyle="round", tags=tg)
+        cv.tag_raise("sheet")
 
     def _today(self):
         self.view_year, self.view_month = self.eth_today["year"], self.eth_today["month"]
