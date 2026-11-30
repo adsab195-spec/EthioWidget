@@ -19,6 +19,7 @@ APP_VERSION = "1.3"
 ROOT        = Path(__file__).resolve().parent
 ICON_PATH   = ROOT / "app.ico"
 MAIN_SCRIPT = ROOT / "EthioWidget.py"
+EXTRA_MODULES = ["daynight.py"]          # imported by EthioWidget.py
 ASSETS_DIR  = ROOT / "Assets"
 OUTPUT_DIR  = ROOT / "dist"
 BUILD_DIR   = ROOT / "build"
@@ -46,7 +47,7 @@ def clean_dirs():
 
 def build():
     print(f"\nBuilding {APP_NAME} v{APP_VERSION}...")
-    for p in (ICON_PATH, MAIN_SCRIPT, ASSETS_DIR / "Fonts", ASSETS_DIR / "Images"):
+    for p in (ICON_PATH, MAIN_SCRIPT, *(ROOT / m for m in EXTRA_MODULES), ASSETS_DIR / "Fonts", ASSETS_DIR / "Images"):
         if not p.exists():
             sys.exit(f"Missing required file/folder: {p}")
     clean_dirs()
@@ -69,6 +70,7 @@ def build():
         "--add-data", f"{ICON_PATH}{sep}.",
         "--hidden-import", "pystray._win32",
         "--collect-data", "tzdata",
+        "--hidden-import", "daynight",
     ]
     if UPX_DIR.exists():
         cmd += ["--upx-dir", str(UPX_DIR)]
