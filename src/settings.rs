@@ -1,9 +1,15 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+fn zero() -> i32 {
+    0
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    #[serde(default = "zero")]
+    pub ver: i32,
     pub theme: i32, // 0 dark blue, 1 black, 2 light
     pub glass: bool,
     pub blur: f32,    // acrylic tint strength 0..255
@@ -32,8 +38,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: 0, glass: false, blur: 160.0, opacity: 1.0, scale: 1.0,
-            cl: 0.0, cr: 0.0, ct: 0.0, cb: 0.0, radius: 0.0,
+            ver: 2, theme: 0, glass: false, blur: 160.0, opacity: 1.0, scale: 1.0,
+            cl: 0.0, cr: 50.0, ct: 0.0, cb: 0.0, radius: 14.0,
             fs_num: 30.0, fs_name: 22.0, fs_month: 14.0, fs_year: 11.0,
             c_num: "#FFFFFF".into(), c_name: "#8FB8FF".into(),
             c_month: "#FFFFFF".into(), c_year: "#9AA5B1".into(),
@@ -59,10 +65,17 @@ fn config_dir() -> PathBuf {
 
 impl Settings {
     pub fn load() -> Self {
-        std::fs::read_to_string(config_dir().join("settings.json"))
+        let mut s: Settings = std::fs::read_to_string(config_dir().join("settings.json"))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if s.ver < 2 {
+            // older file: adopt the tighter default pill shape
+            s.cr = 50.0;
+            s.radius = 14.0;
+            s.ver = 2;
+        }
+        s
     }
     pub fn save(&self) {
         let d = config_dir();

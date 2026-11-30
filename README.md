@@ -1,6 +1,6 @@
 # EthioWidget – Ethiopian calendar desktop pill (Rust + Slint)
 
-- Drag = move (unless locked) · Double-click = Settings · Right-click = month calendar · Tray menu (Windows/macOS)
+- Drag = move (unless locked) · Double-click = toggle Settings · Right-click = month calendar · Tray menu (Windows/macOS)
 - Build: `cargo build --release` (needs Rust stable). Output: `target/release/ethio-widget(.exe)`
 - Settings JSON: `%APPDATA%\EthioWidget\settings.json` (or the OS config dir)
 - Fonts/images are embedded in the binary from `Assets/`.

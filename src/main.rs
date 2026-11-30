@@ -117,6 +117,30 @@ fn fill_cal(c: &CalendarWindow, ey: i32, em: usize, t: &EthiopianDate) {
     c.set_summary(sum.join("  •  ").into());
 }
 
+fn set_theme(s: &SettingsWindow, c: &CalendarWindow, t: i32) {
+    s.global::<Th>().set_theme(t);
+    c.global::<Th>().set_theme(t);
+}
+
+/// Attach a popup to the widget: above it (or below if no room), clamped to the monitor.
+fn place(popup: &slint::Window, w: &slint::Window) {
+    let (wp, ws, ps) = (w.position(), w.size(), popup.size());
+    let gap = (8.0 * w.scale_factor()) as i32;
+    let (mx, my, mw, mh) = match w.with_winit_window(|ww| ww.current_monitor()).flatten() {
+        Some(m) => (m.position().x, m.position().y, m.size().width as i32, m.size().height as i32),
+        None => (0, 0, 1920, 1080),
+    };
+    let (ww_, wh, pw, ph) = (ws.width as i32, ws.height as i32, ps.width as i32, ps.height as i32);
+    let mut x = if wp.x + ww_ / 2 > mx + mw / 2 { wp.x + ww_ - pw } else { wp.x };
+    let mut y = wp.y - ph - gap;
+    if y < my {
+        y = wp.y + wh + gap;
+    }
+    x = x.clamp(mx, (mx + mw - pw).max(mx));
+    y = y.clamp(my, (my + mh - ph).max(my));
+    popup.set_position(PhysicalPosition::new(x, y));
+}
+
 fn align(w: &WidgetWindow, corner: i32) {
     let mon = w.window().with_winit_window(|ww| ww.current_monitor()).flatten();
     if let Some(m) = mon {
@@ -135,7 +159,7 @@ fn align(w: &WidgetWindow, corner: i32) {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn make_tray(ws: slint::Weak<WidgetWindow>, ss: slint::Weak<SettingsWindow>) -> Option<tray_icon::TrayIcon> {
+fn make_tray(ws: slint::Weak<WidgetWindow>) -> Option<tray_icon::TrayIcon> {
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{Icon, TrayIconBuilder};
     let img = image::load_from_memory(include_bytes!("../app.ico")).ok()?.into_rgba8();
@@ -151,9 +175,7 @@ fn make_tray(ws: slint::Weak<WidgetWindow>, ss: slint::Weak<SettingsWindow>) -> 
         if e.id == id_cal {
             let _ = ws.upgrade_in_event_loop(|w| w.invoke_toggle_calendar());
         } else if e.id == id_set {
-            let _ = ss.upgrade_in_event_loop(|s| {
-                let _ = s.show();
-            });
+            let _ = ws.upgrade_in_event_loop(|w| w.invoke_open_settings());
         } else if e.id == id_quit {
             let _ = slint::quit_event_loop();
         }
@@ -179,13 +201,14 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     widget.show()?;
     apply(&widget, &st.borrow());
+    set_theme(&settings, &cal, st.borrow().theme);
     if !st.borrow().has_pos {
         align(&widget, 3);
     }
 
-    // drag
+    // drag (popups follow the widget)
     {
-        let (w, st) = (widget.as_weak(), st.clone());
+        let (w, st, c, se) = (widget.as_weak(), st.clone(), cal.as_weak(), settings.as_weak());
         widget.on_drag_move(move |dx, dy| {
             if st.borrow().lock {
                 return;
@@ -194,6 +217,13 @@ fn main() -> Result<(), slint::PlatformError> {
             let sf = w.window().scale_factor();
             let p = w.window().position().to_logical(sf);
             w.window().set_position(LogicalPosition::new(p.x + dx, p.y + dy));
+            let (c, se) = (c.unwrap(), se.unwrap());
+            if c.window().is_visible() {
+                place(c.window(), w.window());
+            }
+            if se.window().is_visible() {
+                place(se.window(), w.window());
+            }
         });
     }
     {
@@ -211,17 +241,23 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // settings / calendar open
+    // double-click toggles Settings, right-click toggles Calendar
     {
-        let s = settings.as_weak();
+        let (w, se) = (widget.as_weak(), settings.as_weak());
         widget.on_open_settings(move || {
-            let _ = s.unwrap().show();
+            let (w, se) = (w.unwrap(), se.unwrap());
+            if se.window().is_visible() {
+                let _ = se.hide();
+            } else {
+                let _ = se.show();
+                place(se.window(), w.window());
+            }
         });
     }
     {
-        let (c, v) = (cal.as_weak(), view.clone());
+        let (w, c, v) = (widget.as_weak(), cal.as_weak(), view.clone());
         widget.on_toggle_calendar(move || {
-            let c = c.unwrap();
+            let (w, c) = (w.unwrap(), c.unwrap());
             if c.window().is_visible() {
                 let _ = c.hide();
             } else {
@@ -229,6 +265,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 v.set((t.year, t.month));
                 fill_cal(&c, t.year, t.month, &t);
                 let _ = c.show();
+                place(c.window(), w.window());
             }
         });
     }
@@ -253,9 +290,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // settings changes
     {
-        let (w, s, st) = (widget.as_weak(), settings.as_weak(), st.clone());
+        let (w, s, st, c) = (widget.as_weak(), settings.as_weak(), st.clone(), cal.as_weak());
         settings.on_changed(move || {
-            let new = from_cfg(&s.unwrap().get_cfg(), &st.borrow());
+            let sw = s.unwrap();
+            let new = from_cfg(&sw.get_cfg(), &st.borrow());
+            set_theme(&sw, &c.unwrap(), new.theme);
             let startup_changed = new.startup != st.borrow().startup;
             apply(&w.unwrap(), &new);
             new.save();
@@ -277,7 +316,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     #[cfg(not(target_os = "linux"))]
-    let _tray = make_tray(widget.as_weak(), settings.as_weak());
+    let _tray = make_tray(widget.as_weak());
 
     // One wake-up per minute: keeps the date correct across midnight, 0% CPU otherwise.
     let timer = Timer::default();
