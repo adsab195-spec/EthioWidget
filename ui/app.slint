@@ -53,7 +53,7 @@ export component WidgetWindow inherits Window {
             y: -cfg.ct * s * 1px;
             width: 250 * s * 1px;
             height: 100 * s * 1px;
-            opacity: cfg.glass ? cfg.opacity * 0.35 : cfg.opacity;
+            opacity: cfg.glass ? cfg.opacity * 0.45 : cfg.opacity;
             source: cfg.theme == 0 ? @image-url("../Assets/Images/Dark blue - design.png")
                   : cfg.theme == 1 ? @image-url("../Assets/Images/Black - design.png")
                   : @image-url("../Assets/Images/light color - design.png");
@@ -62,26 +62,65 @@ export component WidgetWindow inherits Window {
 
     // Day number inside the circle
     Text {
-        x: (12.5 - cfg.cl) * s * 1px;
-        y: (15 - cfg.ct) * s * 1px;
+        x: (13 - cfg.cl) * s * 1px;
+        y: (16 - cfg.ct) * s * 1px;
         width: 68 * s * 1px;
         height: 68 * s * 1px;
         text: root.day_num;
         color: root.c_num;
+        font-family: "Nokia Pure Headline";
         font-size: cfg.fs_num * s * 1.3333px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
 
-    VerticalLayout {
-        x: (98 - cfg.cl) * s * 1px;
-        y: (0 - cfg.ct) * s * 1px;
-        width: Math.max(40, 250 - cfg.cr - 98 - 6) * s * 1px;
-        height: 100 * s * 1px;
-        alignment: center;
-        Text { text: root.day_name; color: root.c_name; font-family: "SELAM"; font-size: cfg.fs_name * s * 1.3333px; }
-        Text { text: root.month; color: root.c_month; font-size: cfg.fs_month * s * 1.3333px; }
-        Text { text: root.year; color: root.c_year; font-size: cfg.fs_year * s * 1.3333px; }
+    // Day name (left of the divider)
+    Text {
+        x: (84 - cfg.cl) * s * 1px;
+        y: (16 - cfg.ct) * s * 1px;
+        width: 54 * s * 1px;
+        height: 68 * s * 1px;
+        text: root.day_name;
+        color: root.c_name;
+        font-family: "Nokia Pure Headline";
+        font-size: cfg.fs_name * s * 1.3333px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // Vertical divider - same color as the day name
+    Rectangle {
+        x: (139 - cfg.cl) * s * 1px;
+        y: (17.5 - cfg.ct) * s * 1px;
+        width: 2 * s * 1px;
+        height: 65 * s * 1px;
+        border-radius: 1 * s * 1px;
+        background: root.c_name;
+    }
+
+    // Month (large) + year (small)
+    Text {
+        x: (148 - cfg.cl) * s * 1px;
+        y: (21 - cfg.ct) * s * 1px;
+        width: 98 * s * 1px;
+        height: 36 * s * 1px;
+        text: root.month;
+        color: root.c_month;
+        font-family: "Nokia Pure Headline";
+        font-size: cfg.fs_month * s * 1.3333px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: (148 - cfg.cl) * s * 1px;
+        y: (55 - cfg.ct) * s * 1px;
+        width: 98 * s * 1px;
+        height: 26 * s * 1px;
+        text: root.year;
+        color: root.c_year;
+        font-size: cfg.fs_year * s * 1.3333px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
     TouchArea {

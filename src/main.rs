@@ -52,14 +52,14 @@ fn from_cfg(c: &Cfg, old: &Settings) -> Settings {
     }
 }
 
-/// Native OS glass: Acrylic (Windows), NSVisualEffectView (macOS). Linux: compositor decides.
+/// Native OS glass: blur-behind (Windows; Acrylic turns flat grey when the window is unfocused), NSVisualEffectView (macOS). Linux: compositor decides.
 fn apply_glass(win: &slint::Window, s: &Settings) {
     let h = win.window_handle();
     #[cfg(windows)]
     {
-        let _ = window_vibrancy::clear_acrylic(&h);
+        let _ = window_vibrancy::clear_blur(&h);
         if s.glass {
-            let _ = window_vibrancy::apply_acrylic(&h, Some((15, 18, 30, s.blur.clamp(1.0, 255.0) as u8)));
+            let _ = window_vibrancy::apply_blur(&h, Some((15, 18, 30, s.blur.clamp(1.0, 255.0) as u8)));
         }
     }
     #[cfg(target_os = "macos")]
@@ -76,9 +76,9 @@ fn apply_glass(win: &slint::Window, s: &Settings) {
 fn apply(w: &WidgetWindow, s: &Settings) {
     w.set_cfg(to_cfg(s));
     w.set_c_num(parse_hex(&s.c_num).unwrap_or(Color::from_rgb_u8(255, 255, 255)));
-    w.set_c_name(parse_hex(&s.c_name).unwrap_or(Color::from_rgb_u8(143, 184, 255)));
+    w.set_c_name(parse_hex(&s.c_name).unwrap_or(Color::from_rgb_u8(255, 255, 255)));
     w.set_c_month(parse_hex(&s.c_month).unwrap_or(Color::from_rgb_u8(255, 255, 255)));
-    w.set_c_year(parse_hex(&s.c_year).unwrap_or(Color::from_rgb_u8(154, 165, 177)));
+    w.set_c_year(parse_hex(&s.c_year).unwrap_or(Color::from_rgb_u8(181, 185, 194)));
     apply_glass(w.window(), s);
 }
 
